@@ -7,11 +7,8 @@ import { redirect } from 'next/navigation';
 import { signIn } from '@/auth';
 import { AuthError } from 'next-auth';
 
-const sql = postgres(process.env.POSTGRES_URL!, {
-  ssl: 'require',
-});
+const sql = postgres(process.env.POSTGRES_URL!, { ssl: 'require' });
 
-// FORM SCHEMA
 const FormSchema = z.object({
   id: z.string(),
   customerId: z.string({
@@ -26,17 +23,9 @@ const FormSchema = z.object({
   date: z.string(),
 });
 
-const CreateInvoice = FormSchema.omit({
-  id: true,
-  date: true,
-});
+const CreateInvoice = FormSchema.omit({ id: true, date: true });
+const UpdateInvoice = FormSchema.omit({ id: true, date: true });
 
-const UpdateInvoice = FormSchema.omit({
-  id: true,
-  date: true,
-});
-
-// STATE TYPE
 export type State = {
   errors?: {
     customerId?: string[];
@@ -46,8 +35,10 @@ export type State = {
   message?: string | null;
 };
 
-// CREATE INVOICE
-export async function createInvoice(prevState: State, formData: FormData) {
+export async function createInvoice(
+  prevState: State,
+  formData: FormData,
+) {
   const validatedFields = CreateInvoice.safeParse({
     customerId: formData.get('customerId'),
     amount: formData.get('amount'),
@@ -62,7 +53,6 @@ export async function createInvoice(prevState: State, formData: FormData) {
   }
 
   const { customerId, amount, status } = validatedFields.data;
-
   const amountInCents = amount * 100;
   const date = new Date().toISOString().split('T')[0];
 
@@ -72,6 +62,7 @@ export async function createInvoice(prevState: State, formData: FormData) {
       VALUES (${customerId}, ${amountInCents}, ${status}, ${date})
     `;
   } catch (error) {
+    console.error(error);
     return {
       message: 'Database Error: Failed to Create Invoice.',
     };
@@ -81,36 +72,37 @@ export async function createInvoice(prevState: State, formData: FormData) {
   redirect('/dashboard/invoices');
 }
 
-// UPDATE INVOICE
 export async function updateInvoice(id: string, formData: FormData) {
-  const { customerId, amount, status } = UpdateInvoice.parse({
+  const validatedFields = UpdateInvoice.safeParse({
     customerId: formData.get('customerId'),
     amount: formData.get('amount'),
     status: formData.get('status'),
   });
 
+  if (!validatedFields.success) {
+    throw new Error('Invalid invoice fields.');
+  }
+
+  const { customerId, amount, status } = validatedFields.data;
   const amountInCents = amount * 100;
 
   try {
     await sql`
       UPDATE invoices
-      SET
-        customer_id = ${customerId},
-        amount = ${amountInCents},
-        status = ${status}
+      SET customer_id = ${customerId},
+          amount = ${amountInCents},
+          status = ${status}
       WHERE id = ${id}
     `;
   } catch (error) {
-    return {
-      message: 'Database Error: Failed to Update Invoice.',
-    };
+    console.error(error);
+    throw new Error('Database Error: Failed to Update Invoice.');
   }
 
   revalidatePath('/dashboard/invoices');
   redirect('/dashboard/invoices');
 }
 
-// DELETE INVOICE
 export async function deleteInvoice(id: string) {
   try {
     await sql`
@@ -119,18 +111,12 @@ export async function deleteInvoice(id: string) {
     `;
 
     revalidatePath('/dashboard/invoices');
-
-    return {
-      message: 'Deleted Invoice.',
-    };
   } catch (error) {
-    return {
-      message: 'Database Error: Failed to Delete Invoice.',
-    };
+    console.error(error);
+    throw new Error('Database Error: Failed to Delete Invoice.');
   }
 }
 
-// AUTHENTICATE
 export async function authenticate(
   prevState: string | undefined,
   formData: FormData,
@@ -142,7 +128,6 @@ export async function authenticate(
       switch (error.type) {
         case 'CredentialsSignin':
           return 'Invalid credentials.';
-
         default:
           return 'Something went wrong.';
       }
